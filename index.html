@@ -26,6 +26,8 @@ main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:32px;
 #stage{position:relative;aspect-ratio:1;max-height:78vh;margin:auto;width:min(100%,78vh);perspective:1100px}
 #cv{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
 #big{position:absolute;inset:0;display:grid;place-items:center;font-size:120px;font-weight:800;color:#3a2410;pointer-events:none}
+#cue{position:absolute;inset:auto 0 0;background:#0a2c33f2;border:1px solid var(--wood);border-radius:14px;padding:14px 18px}
+#cue b{display:block;font-size:24px;line-height:1.15;margin-bottom:4px}
 #hud{display:flex;justify-content:space-between;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;min-height:34px}
 fieldset{border:0;padding:0;margin:0 0 18px}
 legend{padding:0;margin-bottom:8px;font-weight:700}
@@ -65,15 +67,15 @@ input[type=text]{width:100%}
 <main>
   <div>
     <div id="hud"><span id="hl">Freies Balancieren</span><span id="hr"></span></div>
-    <div id="stage"><canvas id="cv" aria-label="Ansicht des Boards von oben mit deiner aktuellen Neigung"></canvas><div id="big" aria-live="assertive"></div></div>
+    <div id="stage"><canvas id="cv" aria-label="Ansicht des Boards von oben mit deiner aktuellen Neigung"></canvas><div id="big" aria-live="assertive"></div><div id="cue" role="status" hidden></div></div>
   </div>
   <div>
     <fieldset class="pick" id="modes"><legend>Übung</legend></fieldset>
     <div class="row opts" style="margin-bottom:18px">
       <label>Stufe<select id="level"><option value="0">Leicht</option><option value="1">Mittel</option><option value="2">Schwer</option></select></label>
-      <label>Dauer<select id="dur"><option value="30">30 Sekunden</option><option value="60">60 Sekunden</option><option value="120">2 Minuten</option></select></label>
+      <label id="durl">Dauer<select id="dur"><option value="30">30 Sekunden</option><option value="60">60 Sekunden</option><option value="120">2 Minuten</option></select></label>
     </div>
-    <div class="row"><button id="start" class="go">Übung starten</button><button id="sound" aria-pressed="true">Ton an</button></div>
+    <div class="row"><button id="start" class="go">Übung starten</button><button id="pause" hidden>Pause</button><button id="sound" aria-pressed="true">Ton an</button></div>
     <section id="result" hidden></section>
     <section><h2>Verlauf</h2><div id="hist"></div>
       <div class="row"><button id="csv">Als CSV speichern</button><button id="clear">Verlauf löschen</button></div></section>
@@ -319,19 +321,34 @@ addEventListener('keyup',e=>arrow(e,0));addEventListener('blur',()=>{for(const k
 
 /* ---------- Übungen ---------- */
 const MODES={
+  skate:{name:'Langlauf Skating',text:'',unit:'%'},
   still:{name:'Ruhig stehen',text:'Halte den Punkt in der Mitte.',unit:'%'},
   follow:{name:'Folgen',text:'Bleib auf dem wandernden Ziel.',unit:'%'},
   collect:{name:'Ziele treffen',text:'Kippe zum Ziel und halte kurz.',unit:' Treffer'}};
-const pref=store.get('pref',{mode:'still',level:'0',dur:'30',sound:true});
+/* Langlauf-Programm: Sekunden je Stufe, leg ordnet das Resultat einem Standbein zu */
+const SKATE=[
+  {name:'Einstieg',cue:'Beide Füsse auf das Board, Knie locker. Halte den Punkt in der Mitte.',s:[20,30,30]},
+  {name:'Gleiten links',leg:'l',cue:'Nur das linke Bein, Fuss in die Mitte. Hüfte, Knie und Fuss in einer Linie.',s:[20,30,40]},
+  {name:'Gleiten rechts',leg:'r',cue:'Nur das rechte Bein, Fuss in die Mitte. Hüfte, Knie und Fuss in einer Linie.',s:[20,30,40]},
+  {name:'Skating-Rhythmus',shift:[3.4,2.8,2.3],cue:'Beide Füsse auf das Board. Verlagere dein Gewicht im Takt zum Ziel, links und rechts.',s:[30,45,60]},
+  {name:'Links mit Armschwung',leg:'l',cue:'Nur das linke Bein, Knie gebeugt. Schwinge die Arme wie beim Stockeinsatz.',s:[20,30,40]},
+  {name:'Rechts mit Armschwung',leg:'r',cue:'Nur das rechte Bein, Knie gebeugt. Schwinge die Arme wie beim Stockeinsatz.',s:[20,30,40]},
+  {name:'Endspurt',shift:[2.8,2.3,1.9],cue:'Beide Füsse auf das Board. Gleicher Rhythmus, jetzt schneller.',s:[30,45,60]}];
+const REST=15,skateDur=l=>SKATE.reduce((n,b)=>n+b.s[l],0);
+MODES.skate.text='Geführtes Programm: Einbeinstand, Gewichtsverlagerung, Armschwung.';
+const pref=store.get('pref',{mode:'skate',level:'0',dur:'30',sound:true});
 $('modes').insertAdjacentHTML('beforeend',Object.entries(MODES).map(([k,m])=>`<label><input type="radio" name="mode" id="m-${k}" value="${k}"><b>${m.name}</b><small>${m.text}</small></label>`).join(''));
 ($('m-'+pref.mode)||$('m-still')).checked=true;$('level').value=pref.level;$('dur').value=pref.dur;$('uuid').value=store.get('uuid','');
 $('uuid').onchange=()=>store.set('uuid',$('uuid').value);
 let sound=pref.sound,actx=null;
 const showSound=()=>{$('sound').textContent=sound?'Ton an':'Ton aus';$('sound').setAttribute('aria-pressed',sound)};showSound();
 const mode=()=>document.querySelector('[name=mode]:checked').value;
+const curDur=()=>mode()==='skate'?skateDur(+$('level').value):+$('dur').value;
+const durText=()=>mode()==='skate'?'rund '+Math.round((curDur()+REST*SKATE.length)/60)+' Minuten':$('dur').selectedOptions[0].text;
+function say(t){if(!sound)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';speechSynthesis.speak(u)}catch{}}
 const savePref=()=>store.set('pref',{mode:mode(),level:$('level').value,dur:$('dur').value,sound});
 $('modes').onchange=$('level').onchange=$('dur').onchange=()=>{savePref();history_()};
-$('sound').onclick=()=>{sound=!sound;showSound();savePref()};
+$('sound').onclick=()=>{sound=!sound;showSound();savePref();if(!sound)try{speechSynthesis.cancel()}catch{}};
 function beep(f,d=.12){if(!sound)return;try{actx??=new AudioContext();actx.resume();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.setValueAtTime(.15,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+d)}catch{}}
 
 let run=null,trail=[];
@@ -340,17 +357,33 @@ const newTarget=(r,old)=>{let t;do{const a=Math.random()*7,d=.3+Math.random()*.4
 $('start').onclick=()=>{
   if(run)return abort('Übung abgebrochen.');
   const level=+$('level').value,m=mode(),r=(m==='collect'?[.2,.15,.11]:[.28,.2,.13])[level];
-  run={mode:m,level,dur:+$('dur').value,wait:3,t:0,n:0,time:0,good:0,sum:0,l:0,rt:0,f:0,b:0,hits:0,hold:0,path:[],phase:Math.random()*6,
+  run={mode:m,level,dur:curDur(),wait:3,t:0,n:0,time:0,good:0,sum:0,l:0,rt:0,f:0,b:0,hits:0,hold:0,path:[],phase:Math.random()*6,
     board:input.board,target:m==='collect'?newTarget(r):{x:0,y:0,r}};
   trail=[];$('result').hidden=true;lock(true);beep(440);
+  if(m==='skate'){run.blocks=[];$('pause').hidden=false;$('pause').textContent='Pause';nextBlock(run)}
   if(innerWidth<821)$('hud').scrollIntoView({block:'start'});
 };
-function abort(msg){run=null;lock(false);$('big').textContent='';$('result').hidden=false;$('result').textContent=msg}
+function nextBlock(r){
+  const i=r.blocks.length,b=SKATE[i];
+  Object.assign(r,{block:b,dur:b.s[r.level],wait:REST,t:0,time:0,good:0,sum:0,side:-1,since:0});
+  r.target={x:0,y:0,r:b.shift?[.28,.23,.18][r.level]:b.leg?[.34,.26,.18][r.level]:[.28,.2,.13][r.level]};
+  $('cue').innerHTML=`<b>${b.name}</b>${b.cue}<br><span class="soft">Teil ${i+1} von ${SKATE.length}, ${r.dur} Sekunden</span>`;$('cue').hidden=false;
+  say(b.name+'. '+b.cue);
+}
+function tidy(){lock(false);$('big').textContent='';$('cue').hidden=true;$('pause').hidden=true;try{speechSynthesis.cancel()}catch{}}
+$('pause').onclick=()=>{if(!run)return;run.paused=!run.paused;$('pause').textContent=run.paused?'Weiter':'Pause'};
+function abort(msg){run=null;tidy();$('result').hidden=false;$('result').textContent=msg}
 function step(dt){
   const r=run;
-  if(r.wait>0){const a=Math.ceil(r.wait);r.wait-=dt;const b=Math.ceil(r.wait);if(b<a)beep(b>0?440:880);$('big').textContent=b>0?b:'';return}
+  if(r.paused)return;
+  if(r.wait>0){const a=Math.ceil(r.wait);r.wait-=dt;const b=Math.ceil(r.wait);if(b<a&&b<4)beep(b>0?440:880);if(b<=0)$('cue').hidden=true;$('big').textContent=b>0?b:'';return}
   r.t+=dt;
   if(r.mode==='follow'){const s=r.t*[.35,.5,.7][r.level]+r.phase;r.target.x=Math.sin(s)*.6;r.target.y=Math.sin(s*1.37+1)*.5}
+  if(r.block?.shift){ // Ziel wechselt im Takt; der Weg zur anderen Seite zählt nicht
+    r.since+=dt;if(r.since>=r.block.shift[r.level]){r.since=0;r.side*=-1;beep(r.side<0?520:620,.09)}
+    r.target.x+=(r.side*.42-r.target.x)*(1-Math.exp(-dt*7));
+    if(r.since<.9){if(r.t>=r.dur)finish();return}
+  }
   const d=Math.hypot(input.x-r.target.x,input.y-r.target.y),inside=d<r.target.r;
   r.time+=dt;r.sum+=d*dt;if(inside)r.good+=dt;
   if(input.x<0)r.l+=dt;else r.rt+=dt;
@@ -361,7 +394,13 @@ function step(dt){
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const bar=(a,w,b)=>`<div class="bar"><span>${esc(a)}</span><div><i style="width:${clamp(+w||0,0,100)}%"></i></div><span>${esc(b)}</span></div>`;
 function finish(){
-  const r=run;run=null;lock(false);beep(990,.5);
+  const r=run;
+  if(r.block){
+    beep(990,.4);r.blocks.push({name:r.block.name,leg:r.block.leg,good:r.good,time:r.time,sum:r.sum,score:Math.round(r.good/r.time*100)});
+    if(r.blocks.length<SKATE.length)return nextBlock(r);
+    return finishSkate(r);
+  }
+  run=null;tidy();beep(990,.5);
   const pc=v=>Math.round(v/r.time*100),score=r.mode==='collect'?r.hits:pc(r.good),dev=Math.round(r.sum/r.time*100);
   const left=pc(r.l),front=pc(r.f);
   const all=store.get('hist',[]),same=all.filter(h=>h.mode===r.mode&&h.level===r.level&&h.dur===r.dur),top=Math.max(-1,...same.map(h=>h.score));
@@ -371,17 +410,30 @@ function finish(){
     (r.board?'':'<p class="soft">Ohne Board gespielt, darum nicht im Verlauf gespeichert.</p>');
   $('result').hidden=false;history_();
 }
+function finishSkate(r){
+  run=null;tidy();
+  const tot=(k,l)=>r.blocks.filter(b=>!l||b.leg===l).reduce((n,b)=>n+b[k],0),pc=l=>Math.round(tot('good',l)/tot('time',l)*100);
+  const score=pc(),legL=pc('l'),legR=pc('r'),dev=Math.round(tot('sum')/tot('time')*100),dur=skateDur(r.level),gap=legL-legR;
+  const all=store.get('hist',[]),same=all.filter(h=>h.mode==='skate'&&h.level===r.level&&h.dur===dur),top=Math.max(-1,...same.map(h=>h.score));
+  if(r.board){all.push({at:Date.now(),mode:'skate',level:r.level,dur,score,dev,legL,legR});store.set('hist',all.slice(-1000))}
+  const tip=Math.abs(gap)<8?'Beide Beine sind etwa gleich stabil.':`Dein ${gap<0?'linkes':'rechtes'} Bein ist weniger stabil. Übe es zusätzlich mit «Ruhig stehen» auf einem Bein.`;
+  $('result').innerHTML=`<h2>Langlauf Skating</h2><b>${score}%</b><p>der Zeit im Ziel${r.board&&same.length&&score>top?'. Neuer Bestwert!':''}</p>`+
+    bar('Linkes Bein',legL,legL+'%')+bar('Rechtes Bein',legR,legR+'%')+`<p>${tip}</p><h2>Alle Teile</h2>`+r.blocks.map(b=>bar(b.name,b.score,b.score+'%')).join('')+
+    (r.board?'':'<p class="soft">Ohne Board gespielt, darum nicht im Verlauf gespeichert.</p>');
+  $('result').hidden=false;say('Programm fertig.');history_();
+}
 function history_(){
-  const m=mode(),lv=+$('level').value,du=+$('dur').value,h=store.get('hist',[]).filter(x=>x.mode===m&&x.level===lv&&x.dur===du).slice(-8).reverse();
+  $('durl').hidden=mode()==='skate';
+  const m=mode(),lv=+$('level').value,du=curDur(),h=store.get('hist',[]).filter(x=>x.mode===m&&x.level===lv&&x.dur===du).slice(-8).reverse();
   const top=m==='collect'?Math.max(1,...h.map(x=>x.score)):100;
-  $('hist').innerHTML=`<p class="soft">${MODES[m].name}, ${$('level').selectedOptions[0].text}, ${$('dur').selectedOptions[0].text}</p>`+
+  $('hist').innerHTML=`<p class="soft">${MODES[m].name}, ${$('level').selectedOptions[0].text}, ${durText()}</p>`+
    (h.map(x=>bar(new Date(x.at).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}),x.score/top*100,x.score+(m==='collect'?'':'%'))).join('')||'<p>Hier erscheinen deine Durchgänge mit dem Board.</p>');
 }
 history_();
 let sure=0;
 $('clear').onclick=()=>{if(sure){clearTimeout(sure);sure=0;$('clear').textContent='Verlauf löschen';store.set('hist',[]);history_()}
   else{$('clear').textContent='Wirklich alles löschen?';sure=setTimeout(()=>{sure=0;$('clear').textContent='Verlauf löschen'},4000)}};
-$('csv').onclick=async()=>{const rows=[['Datum','Übung','Stufe','Sekunden','Resultat','Abweichung %','Links %','Vorne %'],...store.get('hist',[]).map(h=>[new Date(h.at).toLocaleString('de-CH').replace(',',''),MODES[h.mode].name,['Leicht','Mittel','Schwer'][h.level],h.dur,h.score,h.dev,h.left,h.front])];
+$('csv').onclick=async()=>{const rows=[['Datum','Übung','Stufe','Sekunden','Resultat','Abweichung %','Links %','Vorne %','Linkes Bein %','Rechtes Bein %'],...store.get('hist',[]).map(h=>[new Date(h.at).toLocaleString('de-CH').replace(',',''),MODES[h.mode].name,['Leicht','Mittel','Schwer'][h.level],h.dur,h.score,h.dev,h.left??'',h.front??'',h.legL??'',h.legR??''])];
   const blob=new Blob(['\ufeff'+rows.map(r=>r.join(';')).join('\r\n')],{type:'text/csv'});
   if(IOS&&navigator.canShare){const file=new File([blob],'balance-verlauf.csv',{type:'text/csv'});
     if(navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}}
@@ -430,7 +482,7 @@ function frame(now){
   g.fillStyle='#ff6a3d';g.beginPath();g.arc(X(px),Y(py),W*.03,0,7);g.fill();
   g.fillStyle='#ffd2bf';g.beginPath();g.arc(X(px)-W*.009,Y(py)-W*.01,W*.008,0,7);g.fill();
   cv.style.transform=input.board&&!calm.matches?`rotateX(${-py*14}deg) rotateY(${px*14}deg)`:'';
-  const a=run?MODES[run.mode].name:'Freies Balancieren',b=run?(run.mode==='collect'?run.hits+' Treffer · ':run.time?Math.round(run.good/run.time*100)+'% · ':'')+Math.ceil(run.dur-run.t)+' s':'Neigung '+Math.round(Math.min(1,l)*100)+'%';
+  const a=run?run.block?.name||MODES[run.mode].name:'Freies Balancieren',b=run?(run.mode==='collect'?run.hits+' Treffer · ':run.time?Math.round(run.good/run.time*100)+'% · ':'')+Math.ceil(run.dur-run.t)+' s':'Neigung '+Math.round(Math.min(1,l)*100)+'%';
   if(a+b!==hudText){hudText=a+b;$('hl').textContent=a;$('hr').textContent=b}
 }
 requestAnimationFrame(frame);
