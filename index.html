@@ -26,7 +26,14 @@ main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:32px;
 #stage{position:relative;aspect-ratio:1;max-height:78vh;margin:auto;width:min(100%,78vh);perspective:1100px}
 #cv{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
 #big{position:absolute;inset:0;display:grid;place-items:center;font-size:120px;font-weight:800;color:#3a2410;pointer-events:none}
-#cue{position:absolute;inset:auto 0 0;background:#0a2c33f2;border:1px solid var(--wood);border-radius:14px;padding:14px 18px}
+#cue{position:absolute;inset:50% 0 auto;transform:translateY(-50%);background:var(--deep);border:1px solid var(--wood);border-radius:14px;padding:14px 18px}
+#cue svg,#guide svg{display:block;width:100%;height:auto}
+#cue svg{max-height:46vh}
+#cue .n{float:right;font-size:44px;line-height:1;font-weight:800;color:var(--hot);margin-left:14px;font-variant-numeric:tabular-nums}
+#guide ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:14px}
+#guide li{background:var(--deep);border-radius:12px;padding:12px}
+#guide li b{display:block;margin:6px 0 2px}
+#guide li span{font-size:15px;line-height:1.4;display:block}
 #cue b{display:block;font-size:24px;line-height:1.15;margin-bottom:4px}
 #hud{display:flex;justify-content:space-between;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;min-height:34px}
 fieldset{border:0;padding:0;margin:0 0 18px}
@@ -52,6 +59,7 @@ details{margin-top:14px}summary{cursor:pointer;padding:10px 0}
 pre{max-height:220px;overflow:auto;font-size:13px;background:#061f25;padding:10px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 input[type=text]{width:100%}
 [hidden]{display:none!important}
+@media(max-width:600px){#cue svg{max-height:200px}}
 @media(max-width:820px){main{grid-template-columns:minmax(0,1fr);gap:20px}#stage{width:min(100%,62vh)}}
 </style>
 </head>
@@ -77,6 +85,7 @@ input[type=text]{width:100%}
     </div>
     <div class="row"><button id="start" class="go">Übung starten</button><button id="pause" hidden>Pause</button><button id="sound" aria-pressed="true">Ton an</button></div>
     <section id="result" hidden></section>
+    <section id="guide" hidden><h2>So geht das Programm</h2><p class="soft">Orange ist das Bein, das dich trägt. Der Kreis zeigt, was du auf dem Bildschirm siehst.</p><ol></ol></section>
     <section><h2>Verlauf</h2><div id="hist"></div>
       <div class="row"><button id="csv">Als CSV speichern</button><button id="clear">Verlauf löschen</button></div></section>
   </div>
@@ -100,6 +109,7 @@ const store={get(k,d){try{return JSON.parse(localStorage.getItem('bb-'+k))??d}ca
 const lines=[];
 const log=s=>{lines.push(new Date().toLocaleTimeString('de-CH')+' '+s);if(lines.length>400)lines.shift();$('log').textContent=lines.join('\n')};
 const status=s=>{$('status').textContent=s};
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -335,6 +345,54 @@ const SKATE=[
   {name:'Rechts mit Armschwung',leg:'r',cue:'Nur das rechte Bein, Knie gebeugt. Schwinge die Arme wie beim Stockeinsatz.',s:[20,30,40]},
   {name:'Endspurt',shift:[2.8,2.3,1.9],cue:'Beide Füsse auf das Board. Gleicher Rhythmus, jetzt schneller.',s:[30,45,60]}];
 const REST=15,skateDur=l=>SKATE.reduce((n,b)=>n+b.s[l],0);
+/* ---------- Anleitungsfiguren ----------
+   Von hinten gezeichnet, damit links im Bild auch links am Körper ist. Beim
+   Armschwung von der Seite; das Standbein ist jeweils das vordere im Bild. */
+function figure(b,t){
+  const P=(...p)=>p.map(q=>q.map(v=>v.toFixed(1)).join(',')).join(' ');
+  const limb=(p,c,w=10)=>`<polyline points="${P(...p)}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const knee=(h,f,l,dir)=>{const x=f[0]-h[0],y=f[1]-h[1],d=Math.min(Math.hypot(x,y),l*2-.1),k=Math.sqrt(l*l-d*d/4),n=Math.hypot(x,y);return[(h[0]+f[0])/2+dir*y/n*k,(h[1]+f[1])/2-dir*x/n*k]};
+  const INK='#fff6e6',DIM='#7fa3a5',HOT='#ff6a3d',WOOD='#e8c48d';
+  const text=(x,y,s,c=INK,a='middle')=>`<text x="${x}" y="${y}" fill="${c}" font-size="13" text-anchor="${a}">${s}</text>`;
+  const arrow=(x1,y1,x2,y2,cx=(x1+x2)/2,cy=(y1+y2)/2)=>{const a=Math.atan2(y2-cy,x2-cx),h=o=>[x2-9*Math.cos(a+o),y2-9*Math.sin(a+o)];
+    return `<path d="M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}" fill="none" stroke="${WOOD}" stroke-width="3" stroke-linecap="round"/>`+limb([h(.6),[x2,y2],h(-.6)],WOOD,3)};
+  const swing=b.shift?clamp(Math.sin(t*1.9)*2.2,-1,1):0,wob=Math.sin(t*2.3);
+  const tilt=b.shift?swing*.15:wob*.02,on=(x,y=0)=>{const X=x-100,Y=184-y-194;return[100+X*Math.cos(tilt)-Y*Math.sin(tilt),194+X*Math.sin(tilt)+Y*Math.cos(tilt)]};
+  let g=`<path d="M10 206H190" stroke="${DIM}" stroke-width="2"/><path d="M72 191Q100 221 128 191Z" fill="#a8743c"/>`+limb([on(46,-4),on(154,-4)],WOOD,8);
+  const side=/Armschwung/.test(b.name);
+  if(side){
+    const d=b.leg==='l'?-1:1,foot=on(100-d*4,4),hip=[100-d*20,122+wob],sh=[hip[0]+d*28,hip[1]-42],back=[hip[0]-d*36,158];
+    const a=.1+1.15*Math.sin(t*2.6),arm=o=>{const e=[sh[0]+d*Math.sin(a+o)*23,sh[1]+Math.cos(a+o)*23],h=[e[0]+d*Math.sin(a+o+.55)*23,e[1]+Math.cos(a+o+.55)*23];return[sh,e,h]};
+    g+=limb(arm(.18),DIM,8)+limb([hip,knee(hip,back,36,d),back,[back[0]+d*7,back[1]+9]],DIM)+limb([hip,sh],INK,18)+
+      limb([hip,knee(hip,foot,38,d),foot,[foot[0]+d*15,foot[1]]],HOT,11)+`<circle cx="${sh[0]+d*9}" cy="${sh[1]-23}" r="12" fill="${INK}"/>`+limb(arm(0),WOOD,8)+
+      arrow(sh[0]+d*52,sh[1]+18,sh[0]-d*42,sh[1]+34,sh[0]+d*6,sh[1]+92);
+  }else{
+    const one=b.leg?(b.leg==='l'?-1:1):0,hx=100+(one?-one*4+wob*1.5:swing*15),hip=[hx,one?111:113],sh=[hx+(b.shift?swing*4:0),hip[1]-46];
+    const legs=[-1,1].map(q=>{const h=[hx+q*8,hip[1]];
+      if(one&&q!==one){const f=[hx+q*24,158];return limb([h,knee(h,f,27,q),f],DIM)}
+      const f=one?on(100,5):on(100+q*24,5),load=one||!b.shift||swing*q>.25;
+      return limb([h,knee(h,f,Math.hypot(f[0]-h[0],f[1]-h[1])/2*(one?1.004:1.02),q),f],load?HOT:DIM,11)});
+    const spread=one?1:.62;
+    g+=legs.join('')+limb([hip,sh],INK,20)+[-1,1].map(q=>{const a=[sh[0]+q*12,sh[1]-2],e=[a[0]+q*22*spread,a[1]+(one?9+wob*q*3:18)],h=[e[0]+q*20*spread,e[1]+(one?-6+wob*q*4:15)];return limb([a,e,h],WOOD,8)}).join('')+
+      `<circle cx="${sh[0]}" cy="${sh[1]-24}" r="12" fill="${INK}"/>`+(b.shift?arrow(56,24,30,24)+arrow(144,24,170,24):'');
+  }
+  g+=text(100,226,side?'Von der Seite':'Von hinten',DIM);
+  if(b.leg)g+=text(b.leg==='l'?8:192,170,b.leg==='l'?'Linkes':'Rechtes',HOT,b.leg==='l'?'start':'end')+text(b.leg==='l'?8:192,186,'Bein',HOT,b.leg==='l'?'start':'end');
+  const tx=268+(b.shift?swing*24:0),bx=268+(b.shift?clamp(Math.sin(t*1.9-.25)*2.2,-1,1)*24:wob*5),by=112+(b.shift?0:Math.cos(t*1.7)*4);
+  g+=`<circle cx="268" cy="112" r="52" fill="${WOOD}"/><path d="M216 112h104M268 60v104" stroke="#6b431b" stroke-opacity=".4"/><circle cx="${tx.toFixed(1)}" cy="112" r="17" fill="#0f7f78"/><circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="6.5" fill="${HOT}"/>`+text(268,226,'Auf dem Bildschirm',DIM);
+  return g;
+}
+const svg=b=>`<svg viewBox="0 0 330 232" role="img" aria-label="${b.name}: ${b.cue}"></svg>`;
+document.querySelector('#guide ol').innerHTML=SKATE.map(b=>`<li>${svg(b)}<b>${b.name}</b><span>${b.cue}</span></li>`).join('');
+const cards=[...document.querySelectorAll('#guide svg')].map((el,i)=>({el,b:SKATE[i],seen:false}));
+const io=new IntersectionObserver(es=>es.forEach(e=>{const c=cards.find(c=>c.el===e.target);c.seen=e.isIntersecting}));
+for(const c of cards){c.el.innerHTML=figure(c.b,.7);io.observe(c.el)}
+let figAt=0;
+function figures(now){ // 25 Bilder pro Sekunde, nur was sichtbar ist
+  if(calm.matches||now-figAt<40)return;figAt=now;const t=now/1000;
+  if(run){if(run.block&&!run.paused&&!$('cue').hidden)$('cue').querySelector('svg').innerHTML=figure(run.block,t)}
+  else for(const c of cards)if(c.seen)c.el.innerHTML=figure(c.b,t);
+}
 MODES.skate.text='Geführtes Programm: Einbeinstand, Gewichtsverlagerung, Armschwung.';
 const pref=store.get('pref',{mode:'skate',level:'0',dur:'30',sound:true});
 $('modes').insertAdjacentHTML('beforeend',Object.entries(MODES).map(([k,m])=>`<label><input type="radio" name="mode" id="m-${k}" value="${k}"><b>${m.name}</b><small>${m.text}</small></label>`).join(''));
@@ -367,7 +425,7 @@ function nextBlock(r){
   const i=r.blocks.length,b=SKATE[i];
   Object.assign(r,{block:b,dur:b.s[r.level],wait:REST,t:0,time:0,good:0,sum:0,side:-1,since:0});
   r.target={x:0,y:0,r:b.shift?[.28,.23,.18][r.level]:b.leg?[.34,.26,.18][r.level]:[.28,.2,.13][r.level]};
-  $('cue').innerHTML=`<b>${b.name}</b>${b.cue}<br><span class="soft">Teil ${i+1} von ${SKATE.length}, ${r.dur} Sekunden</span>`;$('cue').hidden=false;
+  $('cue').innerHTML=svg(b)+`<span class="n"></span><b>${b.name}</b>${b.cue}<br><span class="soft">Teil ${i+1} von ${SKATE.length}, ${r.dur} Sekunden</span>`;$('cue').hidden=false;$('cue').querySelector('svg').innerHTML=figure(b,.7);$('big').textContent='';
   say(b.name+'. '+b.cue);
 }
 function tidy(){lock(false);$('big').textContent='';$('cue').hidden=true;$('pause').hidden=true;try{speechSynthesis.cancel()}catch{}}
@@ -376,7 +434,7 @@ function abort(msg){run=null;tidy();$('result').hidden=false;$('result').textCon
 function step(dt){
   const r=run;
   if(r.paused)return;
-  if(r.wait>0){const a=Math.ceil(r.wait);r.wait-=dt;const b=Math.ceil(r.wait);if(b<a&&b<4)beep(b>0?440:880);if(b<=0)$('cue').hidden=true;$('big').textContent=b>0?b:'';return}
+  if(r.wait>0){const a=Math.ceil(r.wait);r.wait-=dt;const b=Math.ceil(r.wait);if(b<a&&b<4)beep(b>0?440:880);if(b<=0)$('cue').hidden=true;if(r.block&&b>0)$('cue').querySelector('.n').textContent=b;else $('big').textContent=b>0?b:'';return}
   r.t+=dt;
   if(r.mode==='follow'){const s=r.t*[.35,.5,.7][r.level]+r.phase;r.target.x=Math.sin(s)*.6;r.target.y=Math.sin(s*1.37+1)*.5}
   if(r.block?.shift){ // Ziel wechselt im Takt; der Weg zur anderen Seite zählt nicht
@@ -423,7 +481,7 @@ function finishSkate(r){
   $('result').hidden=false;say('Programm fertig.');history_();
 }
 function history_(){
-  $('durl').hidden=mode()==='skate';
+  $('durl').hidden=mode()==='skate';$('guide').hidden=mode()!=='skate';
   const m=mode(),lv=+$('level').value,du=curDur(),h=store.get('hist',[]).filter(x=>x.mode===m&&x.level===lv&&x.dur===du).slice(-8).reverse();
   const top=m==='collect'?Math.max(1,...h.map(x=>x.score)):100;
   $('hist').innerHTML=`<p class="soft">${MODES[m].name}, ${$('level').selectedOptions[0].text}, ${durText()}</p>`+
@@ -441,7 +499,7 @@ $('csv').onclick=async()=>{const rows=[['Datum','Übung','Stufe','Sekunden','Res
 $('copy').onclick=async()=>{const t=navigator.userAgent+'\n'+lines.join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Kopiert'}catch{getSelection().selectAllChildren($('log'));$('copy').textContent='Text ist markiert, bitte kopieren'}setTimeout(()=>$('copy').textContent='Diagnose kopieren',3000)};
 
 /* ---------- Zeichnen ---------- */
-const g=cv.getContext('2d'),calm=matchMedia('(prefers-reduced-motion:reduce)');
+const g=cv.getContext('2d');
 let wood=null,W=0;
 function resize(){
   const k=Math.min(devicePixelRatio||1,2);W=Math.round($('stage').clientWidth*k);if(!W)return;cv.width=cv.height=W;
@@ -467,6 +525,7 @@ function frame(now){
     if(kx||ky){input.tx=clamp(input.tx+kx*v,-1,1);input.ty=clamp(input.ty+ky*v,-1,1)}}
   const s=1-Math.exp(-dt*14);input.x+=(input.tx-input.x)*s;input.y+=(input.ty-input.y)*s;
   if(run)step(dt);
+  figures(now);
   if(!W||!wood)return;
   const C=W/2,S=W*.45,X=x=>C+x*S,Y=y=>C-y*S;
   g.clearRect(0,0,W,W);g.drawImage(wood,0,0);
