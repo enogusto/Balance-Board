@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Balance Board Training</title>
+<style>
+:root{color-scheme:dark;--bg:#0f3b43;--deep:#0a2c33;--line:#2c5c64;--ink:#fff6e6;--soft:#b9d0cf;--wood:#e8c48d;--hot:#ff6a3d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI",Roboto,system-ui,sans-serif}
+header,main,footer{max-width:1160px;margin:auto;padding:16px max(16px,env(safe-area-inset-right)) 16px max(16px,env(safe-area-inset-left))}
+header{padding-top:max(16px,env(safe-area-inset-top))}footer{padding-bottom:max(16px,env(safe-area-inset-bottom))}
+button,label,select{touch-action:manipulation}html{-webkit-text-size-adjust:100%}#stage{-webkit-user-select:none;user-select:none}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:24px;line-height:1.1;margin:0}
+h2{font-size:22px;line-height:1.2;margin:0 0 10px}
+p{margin:0 0 12px}
+button,select,input{font:inherit;color:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--deep);padding:8px 16px}
+button{cursor:pointer}
+button:hover{border-color:var(--wood)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--wood);outline-offset:2px}
+.go{background:var(--hot);border-color:var(--hot);color:#21100a;font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:32px;align-items:start}
+#stage{position:relative;aspect-ratio:1;max-height:78vh;margin:auto;width:min(100%,78vh);perspective:1100px}
+#cv{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#big{position:absolute;inset:0;display:grid;place-items:center;font-size:120px;font-weight:800;color:#3a2410;pointer-events:none}
+#hud{display:flex;justify-content:space-between;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;min-height:34px}
+fieldset{border:0;padding:0;margin:0 0 18px}
+legend{padding:0;margin-bottom:8px;font-weight:700}
+.pick{display:grid;gap:8px}
+.pick label{display:grid;padding:10px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.pick input{position:absolute;opacity:0;min-height:0}
+.pick label:has(:checked){background:var(--wood);border-color:var(--wood);color:#2d1b0a}
+.pick label:has(:focus-visible){outline:3px solid var(--hot);outline-offset:2px}
+.pick small{font-size:14px}
+.opts label{display:grid;gap:4px;flex:1}
+section{margin-top:28px;padding-top:20px;border-top:1px solid var(--line)}
+#result b{font-size:52px;line-height:1;display:block}
+.bar{display:grid;grid-template-columns:104px minmax(0,1fr) 62px;gap:10px;align-items:center;font-size:14px;margin:6px 0;font-variant-numeric:tabular-nums}
+.bar i{display:block;height:14px;border-radius:3px;background:var(--wood)}
+.bar span:last-child{text-align:right;font-weight:700}
+.soft{color:var(--soft);font-size:14px}
+dialog{color:var(--ink);background:var(--deep);border:1px solid var(--wood);border-radius:16px;padding:24px;width:min(560px,calc(100vw - 32px))}
+dialog::backdrop{background:#041519cc}
+#lt{font-size:30px;font-weight:800;line-height:1.15}
+progress{width:100%;height:14px;accent-color:var(--hot)}
+details{margin-top:14px}summary{cursor:pointer;padding:10px 0}
+pre{max-height:220px;overflow:auto;font-size:13px;background:#061f25;padding:10px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+input[type=text]{width:100%}
+[hidden]{display:none!important}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);gap:20px}#stage{width:min(100%,62vh)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Balance Board Training</h1>
+  <div class="row"><span id="status" role="status">Maus oder Finger steuert</span>
+  <button id="zero" hidden>Nullpunkt setzen</button>
+  <button id="relearn" hidden>Neu einrichten</button>
+  <button id="connect" class="go">Board verbinden</button></div>
+</header>
+<main>
+  <div>
+    <div id="hud"><span id="hl">Freies Balancieren</span><span id="hr"></span></div>
+    <div id="stage"><canvas id="cv" aria-label="Ansicht des Boards von oben mit deiner aktuellen Neigung"></canvas><div id="big" aria-live="assertive"></div></div>
+  </div>
+  <div>
+    <fieldset class="pick" id="modes"><legend>Übung</legend></fieldset>
+    <div class="row opts" style="margin-bottom:18px">
+      <label>Stufe<select id="level"><option value="0">Leicht</option><option value="1">Mittel</option><option value="2">Schwer</option></select></label>
+      <label>Dauer<select id="dur"><option value="30">30 Sekunden</option><option value="60">60 Sekunden</option><option value="120">2 Minuten</option></select></label>
+    </div>
+    <div class="row"><button id="start" class="go">Übung starten</button><button id="sound" aria-pressed="true">Ton an</button></div>
+    <section id="result" hidden></section>
+    <section><h2>Verlauf</h2><div id="hist"></div>
+      <div class="row"><button id="csv">Als CSV speichern</button><button id="clear">Verlauf löschen</button></div></section>
+  </div>
+</main>
+<footer class="soft">Stell das Board auf rutschfesten Boden und halte dich beim Üben anfangs an einer Wand oder einem Stuhl fest. Alle Daten bleiben in diesem Browser.
+  <details id="diag"><summary>Verbindungshilfe und Diagnose</summary>
+    <p>Wird dein Board gefunden, aber kein Dienst erkannt, trag hier die Service-UUID des Sensors ein. Auf iPad und iPhone zeigt sie dir die App nRF Connect: Board bewegen, bei «MFT» auf Connect tippen und die lange Kennung des Dienstes ablesen. Am Computer findest du sie in Chrome unter <b>chrome://bluetooth-internals</b> (Devices, dann Inspect).</p>
+    <label>Service-UUID, mehrere mit Komma trennen<input type="text" id="uuid" autocomplete="off" spellcheck="false"></label>
+    <p style="margin-top:10px"><label><input type="checkbox" id="all" style="min-height:0"> Alle Bluetooth-Geräte anzeigen, nicht nur «MFT»</label></p>
+    <button id="copy">Diagnose kopieren</button><pre id="log"></pre>
+  </details>
+</footer>
+<dialog id="learn"><h2>Board einrichten</h2>
+  <p id="lt"></p><p id="ls"></p><progress id="lp" max="1" value="0"></progress>
+  <div class="row" style="margin-top:16px"><button id="lgo" class="go">Los</button><button id="lx">Abbrechen</button></div>
+</dialog>
+<script>
+{
+const $=i=>document.getElementById(i);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('bb-'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('bb-'+k,JSON.stringify(v))}catch{}}};
+const lines=[];
+const log=s=>{lines.push(new Date().toLocaleTimeString('de-CH')+' '+s);if(lines.length>400)lines.shift();$('log').textContent=lines.join('\n')};
+const status=s=>{$('status').textContent=s};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---------- Datenformat lernen ----------
+   Das Protokoll des Sensors ist nicht dokumentiert. Darum werden alle Paare von
+   Feldern im Datenpaket geprüft: Welche zwei Felder erklären die fünf bekannten
+   Stellungen am besten? Die 2x2-Matrix gleicht Einbaulage, Vorzeichen und Skala aus. */
+const TYPES={i8:[1,(d,o)=>d.getInt8(o)],u8:[1,(d,o)=>d.getUint8(o)],
+  i16le:[2,(d,o)=>d.getInt16(o,true)],i16be:[2,(d,o)=>d.getInt16(o)],
+  u16le:[2,(d,o)=>d.getUint16(o,true)],u16be:[2,(d,o)=>d.getUint16(o)],
+  f32le:[4,(d,o)=>d.getFloat32(o,true)],f32be:[4,(d,o)=>d.getFloat32(o)]};
+const numbers=dv=>{const t=new TextDecoder().decode(dv);return /^[\x09\x0a\x0d\x20-\x7e]+$/.test(t)?(t.match(/-?\d+(\.\d+)?/g)||[]).map(Number):[]};
+const field=(dv,type,o)=>{
+  if(type==='text')return numbers(dv)[o]??NaN;
+  const [n,f]=TYPES[type];return o+n<=dv.byteLength?f(dv,o):NaN};
+const POSE=[[0,0],[-1,0],[1,0],[0,1],[0,-1]]; // flach, links, rechts, vorne, hinten
+function learnFormat(phases){ // phases: 5 Listen von {key,dv}
+  let best=null;
+  for(const key of new Set(phases.flat().map(p=>p.key))){
+    const sets=phases.map(p=>p.filter(q=>q.key===key).slice(-60).map(q=>q.dv));
+    if(sets.some(s=>!s.length))continue;
+    const len=sets[0][0].byteLength;
+    for(const type of [...Object.keys(TYPES),'text']){
+      const size=type==='text'?1:TYPES[type][0],cols=[];
+      const count=type==='text'?Math.min(...sets.flat().map(d=>numbers(d).length)):len-size+1;
+      for(let o=0;o<count;o++){
+        const v=sets.map(s=>s.map(d=>field(d,type,o)));
+        if(v.flat().every(x=>Number.isFinite(x)&&Math.abs(x)<1e7))cols.push({o,v,m:v.map(a=>a.reduce((x,y)=>x+y,0)/a.length)});
+      }
+      for(let i=0;i<cols.length;i++)for(let j=i+1;j<cols.length;j++){
+        const a=cols[i],b=cols[j];
+        const ra=(a.m[2]-a.m[1])/2,rb=(b.m[2]-b.m[1])/2,fa=(a.m[3]-a.m[4])/2,fb=(b.m[3]-b.m[4])/2;
+        const det=ra*fb-fa*rb;
+        if(Math.abs(det)<1e-9||Math.abs(det)<.15*Math.hypot(ra,rb)*Math.hypot(fa,fb))continue;
+        const M=[fb/det,-fa/det,-rb/det,ra/det];
+        let err=0;
+        for(let p=0;p<5;p++){let e=0;const n=a.v[p].length;
+          for(let k=0;k<n;k++){const A=a.v[p][k]-a.m[0],B=b.v[p][k]-b.m[0];
+            e+=(M[0]*A+M[1]*B-POSE[p][0])**2+(M[2]*A+M[3]*B-POSE[p][1])**2}
+          err+=e/n/5}
+        err=Math.sqrt(err);
+        const rank=err*(b.o-a.o===size?.85:1)+(size===1?.02:0);
+        if(!best||rank<best.rank)best={rank,err,key,type,a:a.o,b:b.o,M,zero:[a.m[0],b.m[0]]};
+      }
+    }
+  }
+  return best&&best.err<.45?best:null;
+}
+
+/* ---------- Bluetooth ---------- */
+const s16=x=>`0000${x}-0000-1000-8000-00805f9b34fb`,ti=x=>`f000${x}-0451-4000-b000-000000000000`;
+const KNOWN=['180f','180a','1820','ffe0','ffe5','fff0','ffd0','ff00','fee7'].map(s16).concat(['aa00','aa10','aa20','aa30','aa50','aa80'].map(ti),
+ ['6e400001-b5a3-f393-e0a9-e50e24dcca9e','49535343-fe7d-4ae5-8fa9-9fafd205e455','00000000-0001-11e1-9ab4-0002a5d5c51b','00000000-0001-11e1-ac36-0002a5d5c51b','326a9000-85cb-9195-d9dd-464cfbbae75a','ef680100-9b35-4933-9b10-52ffa9740042','ef680400-9b35-4933-9b10-52ffa9740042']);
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+const hooked=new WeakSet();let declared=[];
+let device=null,profile=store.get('profile',null),tap=null,live=false,wanted=false,busy=false,lastPacket=0,pollers=[];
+let last=null; const logged={};
+const input={x:0,y:0,tx:0,ty:0,board:false};
+const hex=dv=>[...new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)].map(b=>b.toString(16).padStart(2,'0')).join(' ');
+function packet(uuid,dv){
+  dv=new DataView(dv.buffer.slice(dv.byteOffset,dv.byteOffset+dv.byteLength));
+  const p={key:uuid+'/'+dv.byteLength,dv,t:performance.now()};
+  lastPacket=p.t;
+  if((logged[p.key]=(logged[p.key]||0)+1)<=12)log('Daten '+uuid.slice(0,8)+': '+hex(dv));
+  if(tap)tap.push(p);
+  if(profile&&p.key===profile.key){
+    const a=field(dv,profile.type,profile.a),b=field(dv,profile.type,profile.b);
+    if(!Number.isFinite(a)||!Number.isFinite(b))return;
+    last=[a,b];
+    const A=a-profile.zero[0],B=b-profile.zero[1],M=profile.M;
+    input.tx=clamp(M[0]*A+M[1]*B,-1.2,1.2);input.ty=clamp(M[2]*A+M[3]*B,-1.2,1.2);input.board=true;
+  }
+}
+function extraUuids(){
+  return $('uuid').value.split(/[\s,;]+/).filter(Boolean).map(u=>{u=u.toLowerCase().replace(/^0x/,'');
+    if(/^[0-9a-f]{4}$/.test(u))return s16(u);
+    if(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(u))return u;
+    throw Error('Die Service-UUID «'+u+'» hat kein gültiges Format.')});
+}
+async function connect(){
+  if(!navigator.bluetooth){
+    status(IOS?'Safari kann kein Bluetooth. Bitte diese Seite in der App Bluefy öffnen':'Dieser Browser kann kein Bluetooth');$('diag').open=!IOS;
+    log('Web Bluetooth fehlt. Nötig ist Chrome oder Edge auf Windows, Mac oder Android, auf iPad und iPhone die App Bluefy.');return}
+  if(busy)return;busy=true;
+  $('connect').disabled=true;
+  try{
+    const optionalServices=[...new Set([...KNOWN,...extraUuids()])];
+    declared=optionalServices;
+    // Bluefy gibt je nach Version nur Dienste frei, die auch im Filter stehen.
+    const filters=[{namePrefix:'MFT'}];
+    if(IOS)for(const u of optionalServices)if(![s16('180a'),s16('180f'),s16('fee7')].includes(u))filters.push({services:[u]});
+    status('Board bewegen, damit es aufwacht');
+    device=await navigator.bluetooth.requestDevice($('all').checked?{acceptAllDevices:true,optionalServices}:{filters,optionalServices});
+    if(!hooked.has(device)){hooked.add(device);device.addEventListener('gattserverdisconnected',dropped)}
+    log('Gerät gewählt: '+(device.name||'ohne Namen'));
+    wanted=true;
+    await open();
+  }catch(e){
+    log('Fehler: '+e.name+' '+e.message);
+    wanted=false;
+    if(device?.gatt.connected)device.gatt.disconnect();
+    status(e.name==='NotFoundError'?'Kein Board gewählt':e.message);
+    if(e.name!=='NotFoundError')$('diag').open=true;
+  }
+  busy=false;$('connect').disabled=false;buttons();
+}
+async function open(){
+  status('Verbinde');
+  pollers.forEach(clearInterval);pollers=[];
+  const server=await device.gatt.connect();
+  let services=[];
+  try{services=await server.getPrimaryServices()}catch(e){log('Dienste: '+(e.message||e))}
+  // Manche iPad-Browser listen Dienste nicht auf: dann jede bekannte Kennung einzeln fragen.
+  if(!services?.length){services=[];for(const u of declared){if(!server.connected)break;try{services.push(await server.getPrimaryService(u))}catch{}}}
+  let n=0;
+  for(const s of services){
+    log('Dienst '+s.uuid);
+    let cs=[];try{cs=await s.getCharacteristics()}catch(e){log('  '+e.message)}
+    for(const c of cs){
+      const p=c.properties;
+      log('  Merkmal '+c.uuid+' '+['read','write','writeWithoutResponse','notify','indicate'].filter(k=>p[k]).join(', '));
+      if(s.uuid===s16('180a')||s.uuid===s16('180f'))continue;
+      if(p.notify||p.indicate){
+        if(!hooked.has(c)){hooked.add(c);c.addEventListener('characteristicvaluechanged',e=>packet(c.uuid,e.target.value))}
+        try{await c.startNotifications();n++}catch(e){log('  Abo ging nicht: '+e.message)}
+      }else if(p.read){
+        let wait=false;n++;
+        pollers.push(setInterval(async()=>{if(wait||!server.connected)return;wait=true;try{packet(c.uuid,await c.readValue())}catch{}wait=false},80));
+      }
+    }
+  }
+  if(!n)throw Error('Board verbunden, aber sein Datendienst ist unbekannt. Bitte Service-UUID unten eintragen.');
+  live=true;buttons();keepAwake();
+  await sleep(700);
+  if(!device.gatt.connected)throw Error('Verbindung wurde getrennt');
+  if(profile&&Object.keys(logged).includes(profile.key))status('Board verbunden');
+  else{status('Board verbunden, Einrichtung fehlt');openLearn()}
+}
+async function dropped(){
+  log('Verbindung getrennt');live=false;input.board=false;input.tx=input.ty=0;buttons();
+  if(run)abort('Übung abgebrochen, weil die Verbindung weg ist.');
+  if($('learn').open){learnId++;$('learn').close()}
+  if(!wanted||busy)return;
+  busy=true;$('connect').disabled=true;
+  for(let i=0;i<4&&wanted&&!live;i++){
+    status('Verbindung weg. Board kurz bewegen');
+    await sleep(1500);
+    try{await open()}catch(e){log(e.message);live=false}
+  }
+  busy=false;$('connect').disabled=false;
+  if(!live)status('Board getrennt');
+  buttons();
+}
+function buttons(){
+  $('connect').textContent=live?'Trennen':'Board verbinden';
+  $('zero').hidden=!live||!profile;$('relearn').hidden=!live;
+}
+async function keepAwake(){try{await navigator.wakeLock?.request('screen')}catch{}}
+document.addEventListener('visibilitychange',()=>{if(live&&!document.hidden)keepAwake()});
+$('connect').onclick=()=>{if(live){wanted=false;device.gatt.disconnect();status('Maus oder Finger steuert')}else connect()};
+$('zero').onclick=()=>{if(last&&profile){profile.zero=[...last];store.set('profile',profile);status('Nullpunkt gesetzt')}};
+$('relearn').onclick=openLearn;
+
+/* ---------- Einrichtung ---------- */
+let learnId=0;
+const STEPS=['Board waagrecht halten','Nach links kippen','Nach rechts kippen','Nach vorne kippen','Nach hinten kippen'];
+function openLearn(){
+  learnId++;tap=null;
+  if(run)abort('Übung abgebrochen.');
+  $('lt').textContent='Fünf Stellungen, je 5 Sekunden';
+  $('ls').textContent='Stell dich nicht auf das Board. Kippe es von Hand, jeweils bis zum Anschlag, und halte es dort ruhig. Links ist deine linke Seite, wenn du später auf dem Board stehst und auf den Bildschirm schaust.';
+  $('lp').value=0;$('lgo').hidden=false;$('lgo').textContent='Los';
+  if(!$('learn').open)$('learn').showModal();
+}
+$('lx').onclick=()=>$('learn').close();
+$('learn').onclose=()=>{learnId++;tap=null};
+$('lgo').onclick=async()=>{
+  const id=++learnId,phases=[];let before=[];
+  $('lgo').hidden=true;tap=[];
+  for(let i=0;i<5;i++){
+    $('lt').textContent=STEPS[i];
+    for(let s=0;s<50;s++){
+      if(s===30)before=before.concat(tap.splice(0));
+      $('ls').textContent=s<30?'Stellung einnehmen':'Ruhig halten';
+      $('lp').value=(i+s/50)/5;await sleep(100);
+      if(id!==learnId)return;
+    }
+    beep(660);
+    const got=tap.splice(0);
+    // Sendet der Sensor nur bei Bewegung, gilt der letzte bekannte Wert.
+    for(const key of new Set(before.map(p=>p.key)))if(!got.some(p=>p.key===key))got.push(before.findLast(p=>p.key===key));
+    before=before.concat(got).slice(-400);phases.push(got);
+  }
+  tap=null;$('lp').value=1;
+  const total=phases.flat().length,r=learnFormat(phases);
+  if(r){
+    profile={key:r.key,type:r.type,a:r.a,b:r.b,M:r.M,zero:r.zero};store.set('profile',profile);
+    log('Format erkannt: '+JSON.stringify(profile)+' Fehler '+r.err.toFixed(3));
+    $('learn').close();status('Board verbunden');buttons();
+  }else{
+    log('Format nicht erkannt, '+total+' Pakete');$('diag').open=true;
+    $('lt').textContent=total?'Neigung nicht erkannt':'Der Sensor sendet keine Daten';
+    $('ls').textContent=total?'Wiederhole die Schritte und kippe jedes Mal bis zum Anschlag. Klappt es wieder nicht, kopiere unten auf der Seite die Diagnose.':'Kopiere unten auf der Seite die Diagnose. Damit lässt sich der fehlende Startbefehl finden.';
+    $('lgo').hidden=false;$('lgo').textContent='Nochmals';
+  }
+};
+
+/* ---------- Steuerung ohne Board ---------- */
+const cv=$('cv'),keys={};
+const aim=e=>{if(input.board)return;const r=$('stage').getBoundingClientRect();
+  let x=((e.clientX-r.left)/r.width*2-1)/.9,y=-((e.clientY-r.top)/r.height*2-1)/.9,l=Math.hypot(x,y);if(l>1){x/=l;y/=l}input.tx=x;input.ty=y};
+cv.onpointermove=aim;cv.onpointerdown=aim;
+const arrow=(e,v)=>{if(/^Arrow/.test(e.key)&&!/SELECT|INPUT/.test(e.target.tagName)){keys[e.key]=v;e.preventDefault()}};
+addEventListener('keydown',e=>{arrow(e,1);if(e.key==='Escape'&&run)abort('Übung abgebrochen.')});
+addEventListener('keyup',e=>arrow(e,0));addEventListener('blur',()=>{for(const k in keys)keys[k]=0});
+
+/* ---------- Übungen ---------- */
+const MODES={
+  still:{name:'Ruhig stehen',text:'Halte den Punkt in der Mitte.',unit:'%'},
+  follow:{name:'Folgen',text:'Bleib auf dem wandernden Ziel.',unit:'%'},
+  collect:{name:'Ziele treffen',text:'Kippe zum Ziel und halte kurz.',unit:' Treffer'}};
+const pref=store.get('pref',{mode:'still',level:'0',dur:'30',sound:true});
+$('modes').insertAdjacentHTML('beforeend',Object.entries(MODES).map(([k,m])=>`<label><input type="radio" name="mode" id="m-${k}" value="${k}"><b>${m.name}</b><small>${m.text}</small></label>`).join(''));
+($('m-'+pref.mode)||$('m-still')).checked=true;$('level').value=pref.level;$('dur').value=pref.dur;$('uuid').value=store.get('uuid','');
+$('uuid').onchange=()=>store.set('uuid',$('uuid').value);
+let sound=pref.sound,actx=null;
+const showSound=()=>{$('sound').textContent=sound?'Ton an':'Ton aus';$('sound').setAttribute('aria-pressed',sound)};showSound();
+const mode=()=>document.querySelector('[name=mode]:checked').value;
+const savePref=()=>store.set('pref',{mode:mode(),level:$('level').value,dur:$('dur').value,sound});
+$('modes').onchange=$('level').onchange=$('dur').onchange=()=>{savePref();history_()};
+$('sound').onclick=()=>{sound=!sound;showSound();savePref()};
+function beep(f,d=.12){if(!sound)return;try{actx??=new AudioContext();actx.resume();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.setValueAtTime(.15,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+d)}catch{}}
+
+let run=null,trail=[];
+const lock=v=>{for(const e of document.querySelectorAll('#modes input,#level,#dur'))e.disabled=v;$('start').textContent=v?'Abbrechen':'Übung starten'};
+const newTarget=(r,old)=>{let t;do{const a=Math.random()*7,d=.3+Math.random()*.4;t={x:Math.cos(a)*d,y:Math.sin(a)*d}}while(old&&Math.hypot(t.x-old.x,t.y-old.y)<.45);return{...t,r}};
+$('start').onclick=()=>{
+  if(run)return abort('Übung abgebrochen.');
+  const level=+$('level').value,m=mode(),r=(m==='collect'?[.2,.15,.11]:[.28,.2,.13])[level];
+  run={mode:m,level,dur:+$('dur').value,wait:3,t:0,n:0,time:0,good:0,sum:0,l:0,rt:0,f:0,b:0,hits:0,hold:0,path:[],phase:Math.random()*6,
+    board:input.board,target:m==='collect'?newTarget(r):{x:0,y:0,r}};
+  trail=[];$('result').hidden=true;lock(true);beep(440);
+  if(innerWidth<821)$('hud').scrollIntoView({block:'start'});
+};
+function abort(msg){run=null;lock(false);$('big').textContent='';$('result').hidden=false;$('result').textContent=msg}
+function step(dt){
+  const r=run;
+  if(r.wait>0){const a=Math.ceil(r.wait);r.wait-=dt;const b=Math.ceil(r.wait);if(b<a)beep(b>0?440:880);$('big').textContent=b>0?b:'';return}
+  r.t+=dt;
+  if(r.mode==='follow'){const s=r.t*[.35,.5,.7][r.level]+r.phase;r.target.x=Math.sin(s)*.6;r.target.y=Math.sin(s*1.37+1)*.5}
+  const d=Math.hypot(input.x-r.target.x,input.y-r.target.y),inside=d<r.target.r;
+  r.time+=dt;r.sum+=d*dt;if(inside)r.good+=dt;
+  if(input.x<0)r.l+=dt;else r.rt+=dt;
+  if(input.y>0)r.f+=dt;else r.b+=dt;
+  if(r.mode==='collect'){r.hold=inside?r.hold+dt:0;if(r.hold>.5){r.hits++;r.hold=0;r.target=newTarget(r.target.r,r.target);beep(880)}}
+  if(r.t>=r.dur)finish();
+}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const bar=(a,w,b)=>`<div class="bar"><span>${esc(a)}</span><div><i style="width:${clamp(+w||0,0,100)}%"></i></div><span>${esc(b)}</span></div>`;
+function finish(){
+  const r=run;run=null;lock(false);beep(990,.5);
+  const pc=v=>Math.round(v/r.time*100),score=r.mode==='collect'?r.hits:pc(r.good),dev=Math.round(r.sum/r.time*100);
+  const left=pc(r.l),front=pc(r.f);
+  const all=store.get('hist',[]),same=all.filter(h=>h.mode===r.mode&&h.level===r.level&&h.dur===r.dur),top=Math.max(-1,...same.map(h=>h.score));
+  if(r.board){all.push({at:Date.now(),mode:r.mode,level:r.level,dur:r.dur,score,dev,left,front});store.set('hist',all.slice(-1000))}
+  $('result').innerHTML=`<h2>${MODES[r.mode].name}</h2><b>${score}${MODES[r.mode].unit}</b><p>${r.mode==='collect'?`in ${r.dur} Sekunden`:`der Zeit im Ziel, mittlere Abweichung ${dev}% der vollen Neigung`}${r.board&&same.length&&score>top?'. Neuer Bestwert!':''}</p>`+
+    (r.mode==='still'?bar('Links',left,left+'%')+bar('Rechts',100-left,100-left+'%')+bar('Vorne',front,front+'%')+bar('Hinten',100-front,100-front+'%'):'')+
+    (r.board?'':'<p class="soft">Ohne Board gespielt, darum nicht im Verlauf gespeichert.</p>');
+  $('result').hidden=false;history_();
+}
+function history_(){
+  const m=mode(),lv=+$('level').value,du=+$('dur').value,h=store.get('hist',[]).filter(x=>x.mode===m&&x.level===lv&&x.dur===du).slice(-8).reverse();
+  const top=m==='collect'?Math.max(1,...h.map(x=>x.score)):100;
+  $('hist').innerHTML=`<p class="soft">${MODES[m].name}, ${$('level').selectedOptions[0].text}, ${$('dur').selectedOptions[0].text}</p>`+
+   (h.map(x=>bar(new Date(x.at).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}),x.score/top*100,x.score+(m==='collect'?'':'%'))).join('')||'<p>Hier erscheinen deine Durchgänge mit dem Board.</p>');
+}
+history_();
+let sure=0;
+$('clear').onclick=()=>{if(sure){clearTimeout(sure);sure=0;$('clear').textContent='Verlauf löschen';store.set('hist',[]);history_()}
+  else{$('clear').textContent='Wirklich alles löschen?';sure=setTimeout(()=>{sure=0;$('clear').textContent='Verlauf löschen'},4000)}};
+$('csv').onclick=async()=>{const rows=[['Datum','Übung','Stufe','Sekunden','Resultat','Abweichung %','Links %','Vorne %'],...store.get('hist',[]).map(h=>[new Date(h.at).toLocaleString('de-CH').replace(',',''),MODES[h.mode].name,['Leicht','Mittel','Schwer'][h.level],h.dur,h.score,h.dev,h.left,h.front])];
+  const blob=new Blob(['\ufeff'+rows.map(r=>r.join(';')).join('\r\n')],{type:'text/csv'});
+  if(IOS&&navigator.canShare){const file=new File([blob],'balance-verlauf.csv',{type:'text/csv'});
+    if(navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='balance-verlauf.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+$('copy').onclick=async()=>{const t=navigator.userAgent+'\n'+lines.join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Kopiert'}catch{getSelection().selectAllChildren($('log'));$('copy').textContent='Text ist markiert, bitte kopieren'}setTimeout(()=>$('copy').textContent='Diagnose kopieren',3000)};
+
+/* ---------- Zeichnen ---------- */
+const g=cv.getContext('2d'),calm=matchMedia('(prefers-reduced-motion:reduce)');
+let wood=null,W=0;
+function resize(){
+  const k=Math.min(devicePixelRatio||1,2);W=Math.round($('stage').clientWidth*k);if(!W)return;cv.width=cv.height=W;
+  wood=document.createElement('canvas');wood.width=wood.height=W;const c=wood.getContext('2d'),R=W*.47,C=W/2;
+  c.fillStyle='#06222880';c.beginPath();c.arc(C,C+W*.025,R,0,7);c.fill();
+  c.fillStyle='#a8743c';c.beginPath();c.arc(C,C+W*.01,R,0,7);c.fill();
+  c.save();c.beginPath();c.arc(C,C,R,0,7);c.clip();
+  const gr=c.createLinearGradient(0,0,W,W);gr.addColorStop(0,'#f3d6a6');gr.addColorStop(1,'#dcb072');c.fillStyle=gr;c.fillRect(0,0,W,W);
+  c.lineWidth=W*.0022;
+  for(let i=0;i<46;i++){c.strokeStyle=i%5?'#b57f4138':'#9a662e55';c.beginPath();const y=W*i/45;
+    for(let x=0;x<=W;x+=W/40)c.lineTo(x,y+Math.sin(x/W*5+i*.35)*W*.012+Math.exp(-(((x/W-.62)/.16)**2))*(i-20)*W*.0016);c.stroke()}
+  c.restore();
+  c.strokeStyle='#6b431b';c.lineWidth=W*.003;for(const q of [.15,.3,.45]){c.globalAlpha=.4;c.beginPath();c.arc(C,C,W*q,0,7);c.stroke()}
+  c.beginPath();c.moveTo(C,W*.05);c.lineTo(C,W*.95);c.moveTo(W*.05,C);c.lineTo(W*.95,C);c.stroke();c.globalAlpha=1;
+  c.fillStyle='#5a3715';c.font=`600 ${Math.max(W*.028,13*k)}px system-ui,sans-serif`;c.textAlign='center';
+  c.fillText('Vorne',C,W*.095);c.fillText('Hinten',C,W*.93);c.save();c.translate(W*.085,C);c.rotate(-Math.PI/2);c.fillText('Links',0,0);c.restore();c.save();c.translate(W*.915,C);c.rotate(Math.PI/2);c.fillText('Rechts',0,0);c.restore();
+}
+const ro=new ResizeObserver(resize);ro.observe($('stage'));
+let prev=performance.now(),hudText='';
+function frame(now){
+  requestAnimationFrame(frame);const dt=Math.min(.1,(now-prev)/1000);prev=now;
+  if(!input.board){const v=dt*1.4,kx=(keys.ArrowRight||0)-(keys.ArrowLeft||0),ky=(keys.ArrowUp||0)-(keys.ArrowDown||0);
+    if(kx||ky){input.tx=clamp(input.tx+kx*v,-1,1);input.ty=clamp(input.ty+ky*v,-1,1)}}
+  const s=1-Math.exp(-dt*14);input.x+=(input.tx-input.x)*s;input.y+=(input.ty-input.y)*s;
+  if(run)step(dt);
+  if(!W||!wood)return;
+  const C=W/2,S=W*.45,X=x=>C+x*S,Y=y=>C-y*S;
+  g.clearRect(0,0,W,W);g.drawImage(wood,0,0);
+  if(run){const t=run.target,on=Math.hypot(input.x-t.x,input.y-t.y)<t.r;
+    g.fillStyle=on?'#0f7f78cc':'#0f3b4399';g.beginPath();g.arc(X(t.x),Y(t.y),t.r*S,0,7);g.fill();
+    if(run.hold){g.strokeStyle='#fff6e6';g.lineWidth=W*.012;g.beginPath();g.arc(X(t.x),Y(t.y),t.r*S,-Math.PI/2,-Math.PI/2+run.hold/.5*Math.PI*2);g.stroke()}}
+  trail.push([input.x,input.y]);if(trail.length>50)trail.shift();
+  g.strokeStyle='#c93f16';g.lineCap='round';
+  for(let i=1;i<trail.length;i++){g.globalAlpha=i/trail.length*.5;g.lineWidth=W*.012*i/trail.length;g.beginPath();g.moveTo(X(trail[i-1][0]),Y(trail[i-1][1]));g.lineTo(X(trail[i][0]),Y(trail[i][1]));g.stroke()}
+  g.globalAlpha=1;
+  let px=input.x,py=input.y;const l=Math.hypot(px,py);if(l>1){px/=l;py/=l}
+  g.fillStyle='#3a241055';g.beginPath();g.arc(X(px),Y(py)+W*.01,W*.03,0,7);g.fill();
+  g.fillStyle='#ff6a3d';g.beginPath();g.arc(X(px),Y(py),W*.03,0,7);g.fill();
+  g.fillStyle='#ffd2bf';g.beginPath();g.arc(X(px)-W*.009,Y(py)-W*.01,W*.008,0,7);g.fill();
+  cv.style.transform=input.board&&!calm.matches?`rotateX(${-py*14}deg) rotateY(${px*14}deg)`:'';
+  const a=run?MODES[run.mode].name:'Freies Balancieren',b=run?(run.mode==='collect'?run.hits+' Treffer · ':run.time?Math.round(run.good/run.time*100)+'% · ':'')+Math.ceil(run.dur-run.t)+' s':'Neigung '+Math.round(Math.min(1,l)*100)+'%';
+  if(a+b!==hudText){hudText=a+b;$('hl').textContent=a;$('hr').textContent=b}
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
