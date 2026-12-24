@@ -59,7 +59,8 @@ input[type=text]{width:100%}
   <div class="row"><span id="status" role="status">Maus oder Finger steuert</span>
   <button id="zero" hidden>Nullpunkt setzen</button>
   <button id="relearn" hidden>Neu einrichten</button>
-  <button id="connect" class="go">Board verbinden</button></div>
+  <button id="connect" class="go">Board verbinden</button>
+  <button id="showall" hidden>Alle Geräte anzeigen</button></div>
 </header>
 <main>
   <div>
@@ -198,8 +199,10 @@ async function connect(){
     log('Fehler: '+e.name+' '+e.message);
     wanted=false;
     if(device?.gatt.connected)device.gatt.disconnect();
-    status(e.name==='NotFoundError'?'Kein Board gewählt':e.message);
-    if(e.name!=='NotFoundError')$('diag').open=true;
+    const none=e.name==='NotFoundError'||!device;
+    status(none?'Kein Board gewählt. War es nicht in der Liste?':e.message);
+    if(none)$('showall').hidden=false;
+    if(!none)$('diag').open=true;
   }
   busy=false;$('connect').disabled=false;buttons();
 }
@@ -229,7 +232,7 @@ async function open(){
     }
   }
   if(!n)throw Error('Board verbunden, aber sein Datendienst ist unbekannt. Bitte Service-UUID unten eintragen.');
-  live=true;buttons();keepAwake();
+  live=true;$('showall').hidden=true;buttons();keepAwake();
   await sleep(700);
   if(!device.gatt.connected)throw Error('Verbindung wurde getrennt');
   if(profile&&Object.keys(logged).includes(profile.key))status('Board verbunden');
@@ -257,6 +260,7 @@ function buttons(){
 async function keepAwake(){try{await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(live&&!document.hidden)keepAwake()});
 $('connect').onclick=()=>{if(live){wanted=false;device.gatt.disconnect();status('Maus oder Finger steuert')}else connect()};
+$('showall').onclick=()=>{$('all').checked=true;connect()};
 $('zero').onclick=()=>{if(last&&profile){profile.zero=[...last];store.set('profile',profile);status('Nullpunkt gesetzt')}};
 $('relearn').onclick=openLearn;
 
